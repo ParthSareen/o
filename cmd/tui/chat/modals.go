@@ -13,7 +13,29 @@ import (
 
 type chatModelPicker = apptui.SelectorModel
 
+// modelPickerPurpose says what the model picker applies a choice to: the
+// session model, or the model that grades tool calls in auto mode.
+type modelPickerPurpose int
+
+const (
+	modelPickerForSession modelPickerPurpose = iota
+	modelPickerForReview
+)
+
+// reviewModelFollowItem is the picker row that restores the default, grading
+// with the session model again (the same thing as "/reviewer selected").
+const reviewModelFollowItem = "selected (session model)"
+
 func (m *chatModel) openModelPicker(filter string) (tea.Model, tea.Cmd) {
+	return m.openModelPickerFor(modelPickerForSession, filter)
+}
+
+// openReviewModelPicker picks the model that grades tool calls in auto mode.
+func (m *chatModel) openReviewModelPicker() (tea.Model, tea.Cmd) {
+	return m.openModelPickerFor(modelPickerForReview, "")
+}
+
+func (m *chatModel) openModelPickerFor(purpose modelPickerPurpose, filter string) (tea.Model, tea.Cmd) {
 	if m.opts.ModelOptions == nil {
 		m.entries = append(m.entries, newChatEntry(chatEntry{role: "error", content: "Model picker is unavailable.", err: "Model picker is unavailable."}))
 		m.status = "error"
@@ -37,16 +59,22 @@ func (m *chatModel) openModelPicker(filter string) (tea.Model, tea.Cmd) {
 		return *m, nil
 	}
 
+	title := "Select model"
 	items := modelSelectorItems(models, m.opts.Model)
 	current := m.opts.Model
 	if !m.openModelOnInit {
 		items = compactModelSelectorItems(models, m.opts.Model)
 		current = ""
 	}
-	picker := apptui.NewModelSelectorModel("Select model", items, current, filter)
+	if purpose == modelPickerForReview {
+		title = "Select review model"
+		items, current = reviewModelPickerItems(models, m.opts.Model, m.opts.ReviewModel)
+	}
+	picker := apptui.NewModelSelectorModel(title, items, current, filter)
 	picker.SetHelpText("↑/↓ navigate • enter select • type search • esc cancel")
 	m.modelPicker = &picker
 	m.modelPickerModels = models
+	m.modelPickerReview = purpose == modelPickerForReview
 	m.status = "model"
 	return *m, nil
 }
@@ -108,6 +136,28 @@ func modelSelectorItemsWithCurrentPriority(models []ModelOption, current string,
 	return items
 }
 
+// reviewModelPickerItems lists the models with a follow-the-session-model row
+// on top, highlighting whichever review model is in effect now.
+func reviewModelPickerItems(models []ModelOption, sessionModel, configured string) ([]apptui.SelectItem, string) {
+	configured = strings.TrimSpace(configured)
+	followSession := configured == "" || strings.EqualFold(configured, "selected")
+	effective := configured
+	if followSession {
+		effective = sessionModel
+	}
+	items := compactModelSelectorItems(models, effective)
+	items = append([]apptui.SelectItem{{
+		Name:              reviewModelFollowItem,
+		Description:       "grade with the session model",
+		Recommended:       followSession,
+		AvailabilityBadge: "",
+	}}, items...)
+	if followSession {
+		return items, reviewModelFollowItem
+	}
+	return items, effective
+}
+
 func modelPickerGroup(model ModelOption, current string, pinCurrent bool) int {
 	if pinCurrent && model.Name == current {
 		return 0
@@ -141,10 +191,7 @@ func (m chatModel) updateModelPicker(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.Type {
 	case tea.KeyCtrlC, tea.KeyEsc:
-		m.modelPicker = nil
-		m.modelPickerModels = nil
-		m.openModelOnInit = false
-		m.status = "ready"
+		m.closeModelPicker()
 		return m, nil
 	case tea.KeyEnter:
 		return m.selectModel()
@@ -152,6 +199,16 @@ func (m chatModel) updateModelPicker(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.modelPicker.UpdateNavigation(msg)
 	}
 	return m, nil
+}
+
+// closeModelPicker dismisses the model picker and resets what a selection would
+// have applied to, so a later picker cannot inherit the wrong target.
+func (m *chatModel) closeModelPicker() {
+	m.modelPicker = nil
+	m.modelPickerModels = nil
+	m.modelPickerReview = false
+	m.openModelOnInit = false
+	m.status = "ready"
 }
 
 func (m chatModel) selectModel() (tea.Model, tea.Cmd) {
@@ -164,6 +221,9 @@ func (m chatModel) selectModel() (tea.Model, tea.Cmd) {
 	selectedItem, ok := m.modelPicker.SelectedItem()
 	if !ok {
 		return m, nil
+	}
+	if m.modelPickerReview {
+		return m.selectReviewModel(selectedItem.Name)
 	}
 	selected, ok := m.modelOptionForSelection(selectedItem.Name)
 	if !ok {
@@ -184,9 +244,7 @@ func (m chatModel) selectModel() (tea.Model, tea.Cmd) {
 		// list was built). Apply directly.
 	}
 
-	m.modelPicker = nil
-	m.modelPickerModels = nil
-	m.openModelOnInit = false
+	m.closeModelPicker()
 	if err := m.applyModelSelection(selected.Name, true); err != nil {
 		m.entries = append(m.entries, newChatEntry(chatEntry{role: "error", content: fmt.Sprintf("Could not switch model: %v", err), err: err.Error()}))
 		m.status = "error"
@@ -194,6 +252,37 @@ func (m chatModel) selectModel() (tea.Model, tea.Cmd) {
 	}
 	m.status = "ready"
 	return m, tea.Batch(m.startModelPreload(selected.Name), cloudModelPreflightCmd(m.ctx, m.opts, selected.Name, selected.RequiredPlan))
+}
+
+// selectReviewModel applies a picker choice to the auto review model. It never
+// switches the session model, so cloud sign-in and upgrade flows (which do
+// switch it) are not started from here.
+func (m chatModel) selectReviewModel(name string) (tea.Model, tea.Cmd) {
+	if name == reviewModelFollowItem {
+		m.closeModelPicker()
+		m.setReviewModel("selected")
+		return m, nil
+	}
+	selected, ok := m.modelOptionForSelection(name)
+	if !ok {
+		return m, nil
+	}
+	if selected.Cloud && m.opts.CheckCloudModel != nil {
+		switch selected.AvailabilityBadge {
+		case "Sign in required", "Upgrade required":
+			m.closeModelPicker()
+			m.entries = append(m.entries, newChatEntry(chatEntry{
+				role:    "error",
+				content: fmt.Sprintf("Switch to %s with /model first (%s), then set it as the review model.", selected.Name, strings.ToLower(selected.AvailabilityBadge)),
+				err:     selected.AvailabilityBadge,
+			}))
+			m.status = "error"
+			return m, nil
+		}
+	}
+	m.closeModelPicker()
+	m.setReviewModel(selected.Name)
+	return m, nil
 }
 
 func (m chatModel) modelOptionForSelection(name string) (ModelOption, bool) {

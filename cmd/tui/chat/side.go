@@ -428,6 +428,7 @@ func (m chatModel) selectPaneModel() (tea.Model, tea.Cmd) {
 	m.opts.Model = selected.Name
 	m.modelPicker = nil
 	m.modelPickerModels = nil
+	m.modelPickerReview = false
 	m.openModelOnInit = false
 	m.status = "ready"
 

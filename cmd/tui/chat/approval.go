@@ -131,16 +131,15 @@ func (m *chatModel) autoReviewAvailable() bool {
 	return m.ensureAutoReviewer() != nil
 }
 
-// handleReviewerCommand implements /reviewer: with no args it reports the
-// current auto review model; "/reviewer model <name>" sets it, and "selected"
-// follows the session model again. The bare name form ("/reviewer <name>") is
-// accepted as a short hand. The override lasts for this session; start with
-// --review-model to set one up front.
+// handleReviewerCommand implements /reviewer: with no args (or just "model")
+// it opens the model picker for the auto review model; "/reviewer model
+// <name>" sets it, and "selected" follows the session model again. The bare
+// name form ("/reviewer <name>") is accepted as a short hand. The override
+// lasts for this session; start with --review-model to set one up front.
 func (m *chatModel) handleReviewerCommand(args string) (tea.Model, tea.Cmd) {
 	switch fields := strings.Fields(strings.TrimSpace(args)); {
 	case len(fields) == 0 || (len(fields) == 1 && fields[0] == "model"):
-		m.entries = append(m.entries, newSlashEntry(m.reviewModelStatus()+"\n\nUsage: /reviewer model <name> (or `selected` to grade with the session model)"))
-		m.status = "ready"
+		return m.openReviewModelPicker()
 	case len(fields) == 1 && fields[0] == "selected", len(fields) == 2 && fields[0] == "model":
 		m.setReviewModel(fields[len(fields)-1])
 	case len(fields) == 1:

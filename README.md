@@ -108,7 +108,8 @@ reviewer's rationale back to the agent, critical-risk calls are denied even
 when the reviewer allows, and anything malformed fails closed — in the TUI a
 failed review falls back to the human prompt, headless runs deny.
 `--review-model` (or `O_REVIEW_MODEL`) picks the grading model; the default
-`selected` uses the session model. In the TUI, `shift+tab` cycles
+`selected` uses the session model, and `/reviewer` in the TUI opens a picker
+for changing it mid-session. In the TUI, `shift+tab` cycles
 auto → full access → review. Every model-graded call leaves a `⟳ auto
 review` line in the transcript (outcome, risk, duration; `ctrl+o` expands
 the rationale), and headless runs log the same line to stderr.
@@ -133,6 +134,7 @@ Slash commands (`/help` shows them in the TUI):
 | `/sessions` | List and resume past sessions |
 | `/resume [<id\|name>]` | Resume the most recent or a matching session |
 | `/name [set <text>]` | Show or set the session name |
+| `/reviewer [model [<name>]\|selected]` | Pick or set the model that grades tool calls in auto mode |
 | `/help` | Show commands (`/?` is an alias) |
 | `/bye` | Exit (`/exit` is an alias) |
 

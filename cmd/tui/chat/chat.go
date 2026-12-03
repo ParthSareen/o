@@ -149,6 +149,7 @@ type chatModel struct {
 	// cached portion of the input when the server reported it.
 	lastTurnMetrics      *api.Metrics
 	modelPicker          *chatModelPicker
+	modelPickerReview    bool
 	sessionPicker        *chatModelPicker
 	modelPickerModels    []ModelOption
 	sessionPickerEntries []sessionListEntry
@@ -427,6 +428,7 @@ func (m chatModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.modelPicker = nil
 		m.modelPickerModels = nil
+		m.modelPickerReview = false
 		m.openApprovalPrompt(msg)
 		return m.withFlowTranscriptRefreshAfter(printedTranscript, printedLines, nil)
 
@@ -680,6 +682,7 @@ func (m *chatModel) resetChat(status string) (tea.Model, tea.Cmd) {
 	m.inputAttachments = nil
 	m.inputPastedTexts = nil
 	m.modelPicker = nil
+	m.modelPickerReview = false
 	m.sessionPicker = nil
 	m.sessionPickerEntries = nil
 	m.modelPickerModels = nil

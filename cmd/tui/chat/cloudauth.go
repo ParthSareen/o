@@ -203,6 +203,7 @@ func (m *chatModel) startCloudAuthSignIn(modelName, requiredPlan, signInURL stri
 	m.status = "cloud-auth"
 	m.modelPicker = nil
 	m.modelPickerModels = nil
+	m.modelPickerReview = false
 	if m.opts.OpenBrowser != nil && signInURL != "" {
 		m.opts.OpenBrowser(signInURL)
 	}
@@ -223,6 +224,7 @@ func (m *chatModel) startCloudAuthUpgrade(modelName, requiredPlan string) (tea.M
 	m.status = "cloud-auth"
 	m.modelPicker = nil
 	m.modelPickerModels = nil
+	m.modelPickerReview = false
 	return m, nil
 }
 
@@ -347,6 +349,7 @@ func (m chatModel) completeCloudAuth() (tea.Model, tea.Cmd) {
 	m.pendingModel = ""
 	m.modelPicker = nil
 	m.modelPickerModels = nil
+	m.modelPickerReview = false
 	m.openModelOnInit = false
 	m.status = "ready"
 	if err := m.applyModelSelection(pending, true); err != nil {

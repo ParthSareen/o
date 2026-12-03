@@ -46,7 +46,7 @@ var chatSlashCommands = []chatSlashCommand{
 	{name: "/sessions", description: "list and resume past sessions"},
 	{name: "/resume", usage: "/resume [<id|name>]", description: "resume the most recent or a matching session"},
 	{name: "/name", usage: "/name [set <text>]", description: "show or set the session name"},
-	{name: "/reviewer", usage: "/reviewer [model <name>|selected]", description: "show or set the auto review model"},
+	{name: "/reviewer", usage: "/reviewer [model [<name>]|selected]", description: "pick or set the auto review model"},
 }
 
 var skillsImportCompletions = []chatCompletion{
@@ -467,7 +467,7 @@ func matchingSkillsImportCompletions(input string) []chatCompletion {
 func reviewerCommandCompletions(input string) []chatCompletion {
 	lower := strings.ToLower(input)
 	if lower == "/reviewer" {
-		return nil // Enter on /reviewer shows the current setting.
+		return nil // Enter on /reviewer opens the review model picker.
 	}
 	if !strings.HasPrefix(lower, "/reviewer ") {
 		return nil
@@ -478,7 +478,7 @@ func reviewerCommandCompletions(input string) []chatCompletion {
 	}
 	prefix := strings.TrimPrefix(lower, "/reviewer ")
 	options := []chatCompletion{
-		{value: "/reviewer model", label: "/reviewer model <name>", description: "set the model grading tool calls in auto mode"},
+		{value: "/reviewer model", label: "/reviewer model", description: "open the review model picker"},
 		{value: "/reviewer selected", label: "/reviewer selected", description: "grade with the session model again"},
 	}
 	completions := make([]chatCompletion, 0, len(options))

@@ -828,19 +828,98 @@ func TestChatAutoReviewerKeepsConfiguredReviewModel(t *testing.T) {
 }
 
 func TestChatReviewCommand(t *testing.T) {
-	t.Run("show", func(t *testing.T) {
-		m := chatModel{opts: Options{Model: "session-model"}}
+	t.Run("opens picker", func(t *testing.T) {
+		m := chatModel{
+			ctx:   context.Background(),
+			width: 100,
+			opts: Options{
+				Model:       "session-model",
+				ReviewModel: "reviewer-x",
+				ModelOptions: func(context.Context) ([]ModelOption, error) {
+					return []ModelOption{
+						{Name: "session-model", Description: "local"},
+						{Name: "reviewer-x", Description: "local"},
+					}, nil
+				},
+			},
+		}
 		updated, cmd := m.handleReviewerCommand("")
 		if cmd != nil {
 			t.Fatal("/reviewer should not return a command")
 		}
 		m = updated.(chatModel)
-		if m.opts.ReviewModel != "" {
+		if m.modelPicker == nil || !m.modelPickerReview {
+			t.Fatal("review model picker was not opened")
+		}
+		if m.opts.ReviewModel != "reviewer-x" {
 			t.Fatalf("review model = %q, want unchanged", m.opts.ReviewModel)
 		}
-		last := m.entries[len(m.entries)-1]
-		if last.role != "slash" || !strings.Contains(last.content, "session model (session-model)") {
-			t.Fatalf("entry = %#v, want the current review model status", last)
+		view := stripANSI(m.View())
+		if !strings.Contains(view, "Select review model") || !strings.Contains(view, reviewModelFollowItem) || !strings.Contains(view, "reviewer-x") {
+			t.Fatalf("review model picker view missing content: %q", view)
+		}
+	})
+
+	t.Run("picker selection sets the review model", func(t *testing.T) {
+		m := chatModel{
+			ctx:   context.Background(),
+			width: 100,
+			opts: Options{
+				Client: &fakeReviewChatClient{},
+				Model:  "session-model",
+				ModelOptions: func(context.Context) ([]ModelOption, error) {
+					return []ModelOption{
+						{Name: "session-model", Description: "local"},
+						{Name: "reviewer-x", Description: "local"},
+					}, nil
+				},
+			},
+		}
+		updated, _ := m.handleReviewerCommand("")
+		m = updated.(chatModel)
+		m.modelPicker.UpdateNavigation(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("reviewer")})
+		updated, _ = m.selectModel()
+		m = updated.(chatModel)
+		if m.opts.Model != "session-model" {
+			t.Fatalf("session model = %q, want unchanged", m.opts.Model)
+		}
+		if m.opts.ReviewModel != "reviewer-x" {
+			t.Fatalf("review model = %q, want reviewer-x", m.opts.ReviewModel)
+		}
+		if got := m.ensureAutoReviewer().Model; got != "reviewer-x" {
+			t.Fatalf("reviewer model = %q, want reviewer-x", got)
+		}
+		if m.modelPicker != nil {
+			t.Fatal("picker should be closed after selection")
+		}
+	})
+
+	t.Run("picker follow row restores the session model", func(t *testing.T) {
+		m := chatModel{
+			ctx:   context.Background(),
+			width: 100,
+			opts: Options{
+				Client:      &fakeReviewChatClient{},
+				Model:       "session-model",
+				ReviewModel: "reviewer-x",
+				ModelOptions: func(context.Context) ([]ModelOption, error) {
+					return []ModelOption{
+						{Name: "session-model", Description: "local"},
+						{Name: "reviewer-x", Description: "local"},
+					}, nil
+				},
+			},
+		}
+		updated, _ := m.handleReviewerCommand("model")
+		m = updated.(chatModel)
+		m.modelPicker.UpdateNavigation(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("selected")})
+		updated, _ = m.selectModel()
+		m = updated.(chatModel)
+		if m.opts.ReviewModel != "selected" {
+			t.Fatalf("review model = %q, want selected", m.opts.ReviewModel)
+		}
+		if got := m.ensureAutoReviewer().Model; got != "session-model" {
+			t.Fatalf("reviewer model = %q, want the session model", got)
 		}
 	})
 
